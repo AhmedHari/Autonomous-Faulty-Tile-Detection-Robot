@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Surface classifier</title>
+<style>
+:root { color-scheme: light; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #202526; background: #f4f4f1; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1080px; margin: 40px auto; padding: 0 24px 40px; }
+h1 { font-size: 32px; margin: 0 0 10px; font-weight: 600; }
+h2 { font-size: 19px; font-weight: 600; margin: 0 0 18px; }
+p { line-height: 1.55; }
+.status { color: #555; }
+.panel { background: white; border: 1px solid #d4d7d1; padding: 24px; margin-top: 24px; border-radius: 6px; }
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+label { display: block; font-size: 14px; margin: 0 0 8px; }
+select, input, button { font: inherit; font-size: 15px; max-width: 100%; }
+select { padding: 9px; width: 100%; border: 1px solid #abb3b0; background: white; border-radius: 3px; margin-bottom: 12px; }
+button { background: #1b5b67; color: white; border: 0; border-radius: 3px; padding: 10px 16px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: wait; }
+input[type=file] { display: block; margin: 12px 0; }
+.help { font-size: 14px; color: #5b6260; }
+#decision { font-size: 27px; margin-bottom: 5px; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #e5e6e2; }
+th { font-weight: 500; color: #555; }
+canvas { width: 100%; height: 230px; display: block; }
+#spectrogram { height: 260px; }
+#message { min-height: 24px; margin-top: 16px; }
+details { margin-top: 20px; }
+summary { cursor: pointer; font-size: 15px; }
+@media(max-width:700px) { .options { grid-template-columns: 1fr; } main { margin-top:24px; padding:0 16px; } .panel { padding:18px; } table { font-size:13px; } th,td {padding:8px 3px;} }
+</style>
+</head>
+<body><main>
+<h1>Surface classifier</h1>
+<p class="status" id="summary">Loading model…</p>
+<p id="filterSummary"></p>
+<div class="panel options">
+<section>
+<h2>Choose a hit</h2>
+<label for="example">Saved training and reserved test examples</label>
+<select id="example"></select>
+<button id="classifyExample">Classify selected hit</button>
+<p class="help">Or choose one 50 ms hit file containing 962 ADC samples.</p>
+<input type="file" id="upload" accept=".npz">
+<button id="classifyUpload">Classify uploaded hit</button>
+</section>
+<section>
+<h2>Use a recorder run</h2>
+<label for="run">Saved run</label><select id="run"></select>
+<label for="cycle">Cycle</label><select id="cycle"></select>
+<button id="classifyRun">Classify this cycle</button>
+<p class="help">Uses the same crop and burst checks as the training dataset. New runs appear when this page reloads.</p>
+</section>
+</div>
+<div role="status" aria-live="polite" id="message"></div>
+<section class="panel" id="result" hidden>
+<div id="decision"></div><p id="explanation"></p><p class="help" id="source"></p>
+<table><thead><tr><th>Surface</th><th>Similarity score</th><th>Distance</th><th>Acceptance limit</th><th>Within limit</th></tr></thead><tbody id="scores"></tbody></table>
+<p class="help">Higher similarity means a closer learned pattern. Each score is calculated independently, so both can be low. These are indicative scores. The prediction also checks the distance limits and a clear lead between the surfaces.</p>
+</section>
+<section class="panel" id="plots" hidden>
+<h2>Filtered input used by the model</h2><canvas id="waveform"></canvas><canvas id="spectrogram"></canvas>
+<p class="help">The dashed line marks the estimated burst anchor. The spectrogram shows ADC power on a fixed colour scale of −20 to 25 dB. Time is relative to the estimated burst.</p>
+</section>
+<section class="panel">
+<h2>Current test scope</h2><p id="test"></p>
+<p class="help">The two reserved examples share recording sessions with the training examples. Acceptance limits still need testing with fresh recordings of both known surfaces and a real third surface. An unfamiliar surface can be accepted if its acoustic pattern falls within a learned class.</p>
+<details><summary>Preprocessing and model</summary><p class="help" id="model"></p></details>
+<details><summary>Filter comparison including wavelet</summary>
+<p class="help">Training-only checks on the same 20 hits. Two FIR and two IIR methods were checked in two saved bands; wavelet is a separate fifth method.</p>
+<table><thead><tr><th>Method</th><th>Passband / setting</th><th>Correct checks</th></tr></thead><tbody id="comparison"></tbody></table>
+<p class="help">Wavelet: db4, five levels, symmetric boundaries, adaptive soft threshold. Chebyshev II remains selected. These development scores are not independent accuracy.</p>
+</details>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let info;
+const reasons = {
+  within_class_limit_and_clear_lead: "The closest surface passes its acceptance limit and has a clear lead.",
+  outside_both_class_limits: "This pattern falls outside both learned surface limits.",
+  nearest_class_outside_its_limit: "The closest pattern falls outside its own class limit.",
+  classes_too_close: "Both patterns look similarly plausible. Record another tap.",
+  too_little_signal: "There is too little signal for this model.",
+  signal_level_outside_training_range: "The signal level is beyond the range checked for this model."
+};
+function options(select, rows) {
+  select.replaceChildren();
+  rows.forEach(([value, text]) => {
+    const option = document.createElement("option"); option.value=value; option.textContent=text; select.append(option);
+  });
+}
+async function request(url, options={}) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+function prepareCanvas(id) {
+  const canvas=$(id), scale=window.devicePixelRatio || 1;
+  canvas.width=Math.round(canvas.clientWidth*scale); canvas.height=Math.round(canvas.clientHeight*scale);
+  const ctx=canvas.getContext("2d"); ctx.scale(scale,scale);
+  ctx.fillStyle="white"; ctx.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
+  return [ctx,canvas.clientWidth,canvas.clientHeight];
+}
+function axes(ctx,w,h,ylim,ylabel) {
+  const b={left:62,right:w-18,top:14,bottom:h-40};
+  ctx.font="12px Helvetica,Arial"; ctx.strokeStyle="#c3c8c4"; ctx.fillStyle="#4d5551";
+  ctx.beginPath();ctx.moveTo(b.left,b.top);ctx.lineTo(b.left,b.bottom);ctx.lineTo(b.right,b.bottom);ctx.stroke();
+  for(let i=0;i<=4;i++){
+    const y=b.bottom-(b.bottom-b.top)*i/4;
+    ctx.fillText((ylim[0]+(ylim[1]-ylim[0])*i/4).toFixed(0),9,y+4);
+  }
+  [-20,-10,0,10,20,30].forEach(t=>{
+    const x=b.left+(t+20)/50*(b.right-b.left);
+    ctx.fillText(String(t),x-8,b.bottom+19);
+  });
+  ctx.fillText("Time relative to burst (ms)",b.left+45,h-6);
+  ctx.fillText(ylabel,b.left,b.top+4);
+  return b;
+}
+function draw(data) {
+  $("plots").hidden=false;
+  let [ctx,w,h]=prepareCanvas("waveform");
+  const extent=Math.max(10,...data.waveform.map(Math.abs))*1.1;
+  let b=axes(ctx,w,h,[-extent,extent],"ADC");
+  const x=t=>b.left+(t+20)/50*(b.right-b.left);
+  ctx.strokeStyle="#c1c5c2";ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x(0),b.top);ctx.lineTo(x(0),b.bottom);ctx.stroke();ctx.setLineDash([]);
+  ctx.strokeStyle="#1b5b67";ctx.lineWidth=1;ctx.beginPath();
+  data.waveform.forEach((v,i)=>{const px=x(data.time_ms[i]), py=b.bottom-(v+extent)/(2*extent)*(b.bottom-b.top);if(i)ctx.lineTo(px,py);else ctx.moveTo(px,py);});ctx.stroke();
+  [ctx,w,h]=prepareCanvas("spectrogram");
+  b=axes(ctx,w,h,[0,8500],"Hz");
+  const powers=data.spectrogram_db, frames=powers.length, bins=powers[0].length;
+  const hop=frames>1?data.frame_ms[1]-data.frame_ms[0]:3.328;
+  for(let frame=0;frame<frames;frame++){
+    const left=b.left+(data.frame_ms[frame]-hop/2+20)/50*(b.right-b.left);
+    const width=hop/50*(b.right-b.left)+1;
+    for(let bin=0;bin<bins;bin++){
+      const intensity=Math.max(0,Math.min(1,(powers[frame][bin]+20)/45));
+      const hue=245-intensity*205;
+      ctx.fillStyle=`hsl(${hue} 65% ${12+intensity*60}%)`;
+      const y=b.bottom-(bin+1)/bins*(b.bottom-b.top);
+      ctx.fillRect(left,y,width,(b.bottom-b.top)/bins+1);
+    }
+  }
+}
+function similarityPercent(distance) {
+  return 100 * Math.exp(-0.5 * distance * distance);
+}
+function display(data) {
+  $("result").hidden=false;
+  const r=data.result;
+  $("decision").textContent=info.surfaces[r.prediction] || ({unknown:"Unknown surface",uncertain:"Uncertain result",review_input:"Review this tap"}[r.prediction]||r.prediction);
+  $("explanation").textContent=reasons[r.reason] || "The burst checks found weak or competing activity in this cycle.";
+  $("source").textContent=data.source.id ? `${data.source.id} · ${data.source.split} example` :
+      data.source.source_run ? `${data.source.source_run} · cycle ${data.source.source_cycle}` :
+      "Uploaded single-hit file";
+  $("scores").replaceChildren();
+  if(r.surfaces) Object.entries(r.surfaces).forEach(([label,score])=>{
+    const row=document.createElement("tr");
+    [info.surfaces[label],similarityPercent(score.distance).toFixed(1)+"%",score.distance.toFixed(3),score.limit.toFixed(3),score.inside_limit?"Yes":"No"].forEach(value=>{
+      const cell=document.createElement("td");cell.textContent=value;row.append(cell);
+    });$("scores").append(row);
+  });
+  if(data.figure)draw(data.figure);else $("plots").hidden=true;
+}
+async function classify(url, body, isFile=false) {
+  $("message").textContent="Classifying…";
+  document.querySelectorAll("button").forEach(button=>button.disabled=true);
+  try { display(await request(url,{method:"POST",body:isFile?body:JSON.stringify(body)}));$("message").textContent=""; }
+  catch(error) {$("message").textContent=error.message;}
+  finally {document.querySelectorAll("button").forEach(button=>button.disabled=false);}
+}
+async function cycles(){
+  try { const data=await request("/api/cycles?run="+encodeURIComponent($("run").value));options($("cycle"),data.cycles.map(c=>[c,"Cycle "+c])); }
+  catch(error){$("message").textContent=error.message;}
+}
+$("classifyExample").onclick=()=>classify("/api/example",{id:$("example").value});
+$("classifyRun").onclick=()=>classify("/api/run",{run:$("run").value,cycle:Number($("cycle").value)});
+$("classifyUpload").onclick=()=>{const file=$("upload").files[0];if(file)classify("/api/upload",file,true);else $("message").textContent="Choose a hit NPZ file first.";};
+$("run").onchange=cycles;
+(async()=>{
+  try{
+    info=await request("/api/info");
+    if(info.model_format!=="surface-centroid-v2-filtered"){
+      $("summary").textContent="An older classifier is running in this tab.";
+      $("filterSummary").textContent="Close this tab and open START_CLASSIFIER.command to use the updated filtered model.";
+      for(const id of ["classifyExample","classifyRun","classifyUpload"])$(id).disabled=true;
+      return;
+    }
+    $("summary").textContent="Trained on 10 table hits and 10 ceramic hits.";
+    const pass=info.preprocessing.passband_hz;
+    $("filterSummary").textContent=`Digital filter: ${info.preprocessing.title} · ${pass[0].toLocaleString()}–${pass[1].toLocaleString()} Hz. Applied before learning and every prediction.`;
+    for(const item of info.evaluation.preprocessing_comparison){
+      const row=document.createElement('tr');
+      const name=item.preprocessing.replace('broad_','').replace('tuned_','').replaceAll('_',' ');
+      const setting=item.passband_hz?`${item.passband_hz[0].toLocaleString()}–${item.passband_hz[1].toLocaleString()} Hz`:'db4 · five levels · soft threshold';
+      for(const value of [name,setting,`${item.correct}/${item.total}`]){const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);}
+      $("comparison").appendChild(row);
+    }
+    const examples=[...info.examples].sort((a,b)=>(a.split==="test"?0:1)-(b.split==="test"?0:1)||a.id.localeCompare(b.id));
+    options($("example"),examples.map(row=>[row.id,`${row.id} · ${row.split}`]));
+    options($("run"),info.runs.map(run=>[run,run]));
+    await cycles();
+    $("test").textContent=`${info.evaluation.test_correct} of ${info.evaluation.test_count} reserved hits correctly classified.`;
+    $("model").textContent=`DC baseline removal → causal digital band-pass → STFT → 21 features → classification. Three time sections and seven frequency bands. Filter delay is retained. Regularized class-centre distances with separate acceptance limits. Minimum relative distance lead: ${Math.round(info.minimum_separation*100)}%. Thresholds are experimental.`;
+  }catch(error){$("message").textContent=error.message;}
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hammer recording test</title>
+<style>
+:root{font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#192d35;background:#f3f6f6}*{box-sizing:border-box}body{margin:0}main{max-width:1180px;margin:auto;padding:32px 24px 60px}header{display:flex;justify-content:space-between;align-items:center;gap:20px}h1{font-size:30px;margin:0 0 8px}h2{font-size:20px;margin:0 0 12px}p{line-height:1.5}header p{margin:0;color:#52666c}.tag{font-size:13px;padding:8px 12px;background:#e4ecee;border-radius:20px;white-space:nowrap}.card{background:white;border:1px solid #d7e0e2;border-radius:12px;padding:22px;margin-top:22px}.row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.field{flex:1;min-width:180px}label{display:block;font-size:13px;font-weight:600;margin-bottom:7px}input,select{font:inherit;border:1px solid #b9c8cc;border-radius:7px;padding:10px;width:100%;background:white;color:inherit}button{font:inherit;font-weight:600;border:0;border-radius:7px;padding:11px 17px;background:#176b70;color:white;cursor:pointer;white-space:nowrap}button.secondary{background:#e8eff0;color:#24474c}button.stop{background:#a13e32}button:disabled{opacity:.43;cursor:default}.hint{font-size:13px;color:#52666c;margin:12px 0 0;line-height:1.5}.actions{margin-top:16px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}.metric{border-left:2px solid #d8e5e6;padding-left:12px}.metric small{display:block;color:#61767c;font-size:12px;margin-bottom:5px}.metric strong{font-size:19px}.status{margin:16px 0 0;color:#315e63}.error{display:none;padding:12px 16px;background:#fff0e8;color:#7c3026;border-radius:8px;line-height:1.5;margin-top:15px;white-space:pre-wrap}.demo{display:none;background:#fff1c9;padding:12px;border-radius:8px;margin-top:18px;color:#694700}.chartHead{display:flex;align-items:center;justify-content:space-between;gap:15px}.chartHead select{max-width:240px}canvas{display:block;width:100%;height:340px;margin-top:12px;touch-action:none;cursor:crosshair}.crop{display:grid;grid-template-columns:1fr 1fr 2fr;gap:14px;align-items:end;margin-top:12px}.check{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 10px}.check input{width:auto}.images{display:grid;grid-template-columns:1fr;gap:15px}.images img{display:block;width:100%;height:auto;border:1px solid #e2e9eb;border-radius:7px}.images a{display:block}.smallButton{font-size:13px;padding:9px 12px}code{overflow-wrap:anywhere;font-size:12px}#saved{margin-top:14px}#galleryTitle{margin-top:0}footer{font-size:13px;color:#61767c;margin-top:22px}a{color:#176b70}progress{width:100%;height:8px;accent-color:#176b70;margin-top:18px}@media(max-width:700px){main{padding:22px 12px}header{display:block}.tag{display:inline-block;margin-top:15px}.card{padding:16px}.metrics{grid-template-columns:1fr 1fr}.crop{grid-template-columns:1fr 1fr}.crop>div:last-child{grid-column:1/-1}.chartHead{display:block}.chartHead select{margin-top:10px;max-width:none}button{font-size:14px}canvas{height:300px}}
+canvas[hidden]{display:none}</style></head><body><main>
+<header><div><h1>Hammer recording test</h1><p>Watch the waveform and spectrogram live, then select a response window.</p></div><span class="tag" id="connection">Not connected</span></header>
+<div class="demo" id="demo">SIMULATED TEST MODE — this session uses generated data and cannot operate a real servo.</div>
+<div class="error" id="error" role="alert"></div>
+<section class="card"><h2>1. Connect and record</h2>
+<div class="row"><div class="field"><label for="port">Arduino port</label><select id="port"><option value="">Looking for ports…</option></select></div><button class="secondary" id="refresh">Refresh</button><button id="connect">Connect</button></div>
+<p class="hint">The current <b>hmr-4.0 / Hammer_Raw_Capture_Test</b> sketch stays on Uno R3; this filtering update needs no new upload. Close Arduino Serial Monitor and Serial Plotter before connecting here.</p>
+<div class="row actions"><div class="field"><label for="description">Run name</label><input id="description" value="table_test" maxlength="80"></div><div class="field"><label for="material">Surface and setup notes</label><input id="material" placeholder="e.g. same table, mic fixed beside contact point" maxlength="400"></div></div>
+<div class="row actions"><button id="start" disabled>Start continuous demo</button><button class="stop" id="stop" disabled>Stop &amp; save (Esc)</button><button class="secondary" id="folder" disabled>Open run folder</button></div>
+<p class="hint" id="sequenceHint">Start repeats the existing 90° / 0° movements until you stop. Click Stop &amp; save, or press Escape while this page is active. Stop prevents further commands and holds the last commanded position; it does not cut motor power.</p>
+<progress id="progress" value="0" max="5"></progress><p class="status" id="status">Connect the board to begin. Connecting alone does not start the test.</p>
+<div class="metrics"><div class="metric"><small>Configured recording rate</small><strong id="rate">—</strong></div><div class="metric"><small>Stored samples</small><strong id="samples">—</strong></div><div class="metric"><small>Data checks</small><strong id="quality">—</strong></div><div class="metric"><small>Rate check after run</small><strong id="observed">—</strong></div></div>
+<p class="hint">New recordings preserve all 10 ADC result bits (0–1023). The fast R3 ADC clock does not guarantee 10-bit analogue accuracy. Old 8-bit runs remain readable. The rate check and loss checks evaluate recording delivery; they do not measure the analogue filter response or classify the floor.</p>
+<details class="hint"><summary>Review a saved run</summary><div class="row actions"><div class="field"><label for="savedRun">Saved recording sessions</label><select id="savedRun"><option value="">No saved runs yet</option></select></div><button class="secondary" id="refreshRuns">Refresh list</button><button class="secondary" id="reviewRun">Load recording</button></div></details>
+</section>
+<section class="card"><div class="chartHead"><div><h2>2. Inspect the recorded signal</h2><p class="hint">A and B lines mark servo commands. Confirm the contact burst from the physical test.</p></div><select id="cycle" aria-label="Select cycle"><option value="0">Full session and warm-up</option></select></div>
+<canvas id="wave" aria-label="Recorded waveform"></canvas>
+<p class="hint" id="chartHint">The waveform will appear while recording and remain available afterwards.</p>
+<div class="chartHead" style="margin-top:24px"><h2 style="margin:0">Live spectrogram</h2><span class="tag" id="spectrumState">Waiting for data</span></div>
+<canvas id="spectrum" aria-label="Live time-frequency spectrogram" style="cursor:default"></canvas>
+<p class="hint" id="spectrumHint">Frequency content will appear during recording. The whole run stays visible after it ends.</p>
+<p class="hint">Time runs left to right; frequency runs bottom to top; brighter colour means a stronger recorded component. The display uses -80 to -35 dBFS for visibility, relative to ADC scale, not calibrated sound pressure. It includes servo-related signal. Saved raw samples are unchanged.</p>
+<div class="row actions"><button class="secondary smallButton" id="preview" disabled>Show full-cycle preview</button></div>
+</section>
+<section class="card"><h2>3. Saved hit windows</h2><p class="hint">Each valid new 10-bit run automatically saves 80–200 ms after each numbered 0° command. Warm-up and incomplete windows are excluded. This is the agreed time window, including any remaining motor signal.</p><button class="secondary" id="showAgreed" disabled>Show saved hit windows</button><details><summary class="hint">Choose a different window manually</summary>
+<p class="hint">After recording, choose a cycle above. Drag across the contact burst and its following decay, or enter the start and end times. Exclude the movement bursts where they are separate. We can choose this together after reviewing the first test.</p>
+<div class="crop"><div><label for="cropStart">Start after A command (ms)</label><input type="number" id="cropStart" min="0" step="0.1" placeholder="Select on waveform"></div><div><label for="cropEnd">End after A command (ms)</label><input type="number" id="cropEnd" min="0" step="0.1" placeholder="Select on waveform"></div><div><label class="check"><input type="checkbox" id="allCycles">Use the same window for all recorded cycles</label><button id="saveCrop" disabled>Save impact and spectrogram</button></div></div>
+<p class="hint">Each selected impact gets its own waveform, data file and spectrogram. Original recordings stay unchanged. Saving another selection creates a new crop.</p></details>
+</section>
+<section class="card" id="processingPanel">
+<div class="chartHead"><div><h2>4. Crop → filter comparison</h2><p class="hint" id="processingStatus">Waiting for a completed hit. Updates automatically while recording.</p></div>
+<select id="processingFilter" aria-label="Choose digital filter"><option value="">Waiting for filters…</option></select></div>
+<p class="hint">The same 80–200 ms window after the 0° command feeds two FIR and two IIR alternatives. The graphs below show the latest complete window, or the cycle chosen above. Filtering runs on this Mac.</p>
+<p class="hint" id="processingBand">Waiting for filter settings.</p>
+<label class="check" style="margin-top:12px"><input type="checkbox" id="processingBroad" disabled>Overlay previous 500–8,000 Hz output</label>
+<h3 style="font-size:15px;margin-bottom:0">1. Full cycle</h3><canvas id="processingFull" aria-label="Full cycle with selected hit window" style="height:210px;cursor:default"></canvas>
+<h3 style="font-size:15px;margin-bottom:0">2. Cropped window — DC offset removed</h3><canvas id="processingCrop" aria-label="Cropped hit before digital filtering" style="height:210px;cursor:default"></canvas>
+<h3 id="processingResultTitle" style="font-size:15px;margin-bottom:0">3. Filtered cropped signal</h3><canvas id="processingFiltered" aria-label="Digitally filtered hit" style="height:210px;cursor:default"></canvas>
+<p class="hint" id="processingLevels">The comparison keeps the original amplitude scale.</p>
+<p class="hint" id="processingMethod">Causal filtering starts at the crop boundary. Cropped and filtered graphs share the same amplitude scale; filter delays remain visible.</p>
+<div class="row actions"><button class="secondary" id="processingCompare">Compare all four</button><button id="processingExport" disabled>Save three-row figures</button></div>
+<canvas hidden id="processingAllFour" aria-label="Four filter outputs compared" style="height:480px;cursor:default"></canvas>
+<p class="hint" id="processingExportStatus">Numerical results and a representative three-row figure are saved after a valid run ends.</p>
+</section>
+<section class="card" id="galleryCard" hidden><h2 id="galleryTitle">Saved plots</h2><div class="images" id="gallery"></div></section>
+<section class="card" id="saved" hidden><h2>Run saved</h2><code id="runPath"></code><p class="hint">Raw contains the original samples. Plots contains each full-cycle preview and any selected-impact spectrograms. Setup contains the acquisition checks, settings and code copies. Fill in Setup/notes.txt while the test is fresh.</p></section>
+<footer>Local recorder • one condition result per valid impact is a later step • no automatic third-event selection or trained classifier in this calibration test</footer>
+</main><script>
+const $=id=>document.getElementById(id);let state=null,wave=null,spectrum=null,selected=0,selection=null,drag=null,lastWaveKey='',lastSpectrumKey='',lastRun='',busy=false,polling=false;
+async function api(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const x=await r.json();if(!r.ok)throw Error(x.error||r.statusText);return x;}
+function error(s){$('error').textContent=s||'';$('error').style.display=s?'block':'none';}
+async function ports(){try{const p=await api('/api/ports');$('port').replaceChildren();for(const x of p){const o=new Option(x.device+' — '+x.description,x.device);$('port').add(o);}if(!p.length)$('port').add(new Option('No Arduino detected — connect USB then Refresh',''));}catch(e){error(e.message);}}
+async function savedRuns(){const runs=await api('/api/runs');$('savedRun').replaceChildren();for(const r of runs)$('savedRun').add(new Option(r.name,r.name));if(!runs.length)$('savedRun').add(new Option('No saved runs yet',''));}
+function action(id,fn){$(id).onclick=async()=>{try{error('');await fn();}catch(e){error(e.message);}};}
+action('refresh',ports);
+action('connect',()=>api('/api/connect',{port:$('port').value}));
+action('start',async()=>{busy=true;try{await api('/api/start',{description:$('description').value,material:$('material').value});selection=null;spectrum=null;lastSpectrumKey='';drawSpectrum();$('galleryCard').hidden=true;$('cropStart').value='';$('cropEnd').value='';}finally{busy=false;}});
+async function stopNow(){if(state?.run?.state!=='recording')return;$('status').textContent='Stopping and saving the recording…';await api('/api/stop',{});}
+action('stop',stopNow);action('folder',()=>api('/api/open-folder',{}));
+action('refreshRuns',savedRuns);action('reviewRun',async()=>{await api('/api/review',{name:$('savedRun').value});selection=null;spectrum=null;lastWaveKey='';lastSpectrumKey='';drawSpectrum();$('galleryCard').hidden=true;await poll();});
+function showImages(names,title){$('galleryTitle').textContent=title;$('gallery').replaceChildren();for(const n of names){const a=document.createElement('a');a.href='/api/plot?name='+encodeURIComponent(n)+'&run='+encodeURIComponent(state.run.name);a.target='_blank';const im=new Image();im.alt=n;im.src=a.href+'&v='+Date.now();a.append(im);$('gallery').append(a);}$('galleryCard').hidden=false;}
+action('showAgreed',()=>showImages(state.run.agreed_crops.slice(-10),'Saved 80–200 ms hit windows — latest five; all windows remain in the run folder'));
+action('preview',async()=>{const r=state?.run;if(!r)return;busy=true;try{const reply=await api('/api/preview',{cycle:selected});showImages(reply.plots,selected?'Full-cycle preview — movement sounds included':'Full session waveform and spectrogram');}finally{busy=false;}});
+action('saveCrop',async()=>{const c=Number($('cycle').value);if(!c)throw Error('Select a cycle first.');if($('cropStart').value===''||$('cropEnd').value==='')throw Error('Select the impact start and end first.');busy=true;$('saveCrop').disabled=true;try{const r=await api('/api/crop',{cycle:c,start_ms:Number($('cropStart').value),end_ms:Number($('cropEnd').value),all_cycles:$('allCycles').checked});showImages(r.results.flatMap(x=>[x.waveform,x.spectrogram]),'Selected impact recordings and spectrograms');}finally{busy=false;}});
+$('cycle').onchange=()=>{selected=Number($('cycle').value);selection=null;spectrum=null;$('cropStart').value='';$('cropEnd').value='';lastWaveKey='';lastSpectrumKey='';drawSpectrum();poll();};
+for(const id of ['cropStart','cropEnd'])$(id).oninput=()=>{const a=Number($('cropStart').value),b=Number($('cropEnd').value);selection=Number.isFinite(a)&&Number.isFinite(b)?[a,b]:null;draw();};
+function sharedSpan(){return Math.max(1,wave?.view_span_ms||wave?.duration_ms||0,spectrum?.view_span_ms||0);}
+function geometry(){const c=$('wave');return {w:c.clientWidth,h:c.clientHeight,l:58,r:79,t:38,b:42};}
+function draw(){const c=$('wave'),g=geometry(),d=devicePixelRatio||1;c.width=g.w*d;c.height=g.h*d;const ctx=c.getContext('2d');ctx.scale(d,d);ctx.fillStyle='white';ctx.fillRect(0,0,g.w,g.h);const pw=g.w-g.l-g.r,ph=g.h-g.t-g.b;ctx.font='12px -apple-system, sans-serif';ctx.fillStyle='#60767c';if(!wave?.points.length){ctx.fillText('Waiting for a recording…',g.l,g.t+40);return;}const vals=wave.points.filter(Boolean).map(x=>x[1]);let low=Math.max(0,Math.min(...vals)-4),high=Math.min(wave.adc_max??255,Math.max(...vals)+4);if(high-low<12){const mid=(high+low)/2;low=Math.max(0,mid-6);high=Math.min(wave.adc_max??255,mid+6);}const duration=sharedSpan();const xp=t=>g.l+t/duration*pw,yp=v=>g.t+(high-v)/(high-low)*ph;
+for(let j=0;j<=4;j++){const y=g.t+j*ph/4;ctx.strokeStyle='#e6edef';ctx.beginPath();ctx.moveTo(g.l,y);ctx.lineTo(g.w-g.r,y);ctx.stroke();ctx.fillText((high-j*(high-low)/4).toFixed(0),8,y+4);const ms=j*duration/4;ctx.textAlign=j===4?'right':j===0?'left':'center';ctx.fillText(ms.toFixed(duration>1000?0:1),xp(ms),g.h-18);ctx.textAlign='left';}ctx.fillText('ADC code',5,18);ctx.fillText('Time (ms)',g.w-87,g.h-1);
+if(selection){ctx.fillStyle='#51a8a52b';ctx.fillRect(xp(Math.min(...selection)),g.t,Math.abs(selection[1]-selection[0])/duration*pw,ph);}ctx.strokeStyle='#146b72';ctx.lineWidth=1;ctx.beginPath();let first=true;for(const p of wave.points){if(!p){first=true;continue;}if(first){ctx.moveTo(xp(p[0]),yp(p[1]));first=false;}else ctx.lineTo(xp(p[0]),yp(p[1]));}ctx.stroke();for(const e of wave.events){const x=xp(e.time_ms);ctx.strokeStyle=e.code===3?'#b35f23':'#375780';ctx.beginPath();ctx.moveTo(x,g.t);ctx.lineTo(x,g.h-g.b);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.fillText(`${e.angle}°`,Math.min(x+3,g.w-45),25);}}
+function timeAt(ev){const g=geometry(),x=ev.clientX-$('wave').getBoundingClientRect().left;return Math.max(0,Math.min(wave?.duration_ms||0,(x-g.l)/(g.w-g.l-g.r)*sharedSpan()));}
+$('wave').onpointerdown=e=>{if(!selected||!state?.run||state.run.state==='recording'||!wave?.points.length)return;drag=timeAt(e);selection=[drag,drag];$('wave').setPointerCapture(e.pointerId);draw();};
+$('wave').onpointermove=e=>{if(drag===null)return;selection=[drag,timeAt(e)];draw();};
+$('wave').onpointerup=e=>{if(drag===null)return;selection=[drag,timeAt(e)].sort((a,b)=>a-b);drag=null;$('cropStart').value=selection[0].toFixed(1);$('cropEnd').value=selection[1].toFixed(1);draw();};
+$('wave').onpointercancel=()=>{drag=null;};window.addEventListener('resize',()=>{draw();drawSpectrum();});
+function drawSpectrum(){
+ const c=$('spectrum'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;
+ c.width=Math.round(w*d);c.height=Math.round(h*d);
+ const ctx=c.getContext('2d');ctx.scale(d,d);ctx.fillStyle='white';ctx.fillRect(0,0,w,h);
+ ctx.font='12px -apple-system, sans-serif';ctx.fillStyle='#60767c';
+ if(!spectrum?.columns){ctx.fillText(spectrum?.message||'Waiting for live frequency data…',58,70);return;}
+ const left=58,right=79,top=28,bottom=42,pw=w-left-right,ph=h-top-bottom;
+ const span=sharedSpan(),edges=spectrum.time_edges_ms;
+ const rows=spectrum.frequency_bins,palette=spectrum.palette;
+ ctx.save();ctx.beginPath();ctx.rect(left,top,pw,ph);ctx.clip();
+ for(const strip of (spectrum.segments||[spectrum])){
+ const columns=strip.columns,bytes=atob(strip.levels_b64),edges=strip.time_edges_ms;
+ const raster=document.createElement('canvas');raster.width=columns;raster.height=rows;
+ const rc=raster.getContext('2d'),im=rc.createImageData(columns,rows);
+ for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+   const colour=palette[bytes.charCodeAt(col*rows+(rows-1-row))],offset=(row*columns+col)*4;
+   im.data[offset]=colour[0];im.data[offset+1]=colour[1];im.data[offset+2]=colour[2];im.data[offset+3]=255;
+ }
+ rc.putImageData(im,0,0);ctx.imageSmoothingEnabled=false;
+ for(let col=0;col<columns;col++){
+   const x=left+edges[col]/span*pw,width=(edges[col+1]-edges[col])/span*pw;
+   ctx.drawImage(raster,col,0,1,rows,x,top,width+.15,ph);
+ }
+ }
+ for(const gap of spectrum.gaps||[]){
+   const x=left+gap.start_ms/span*pw,width=Math.max(2,(gap.end_ms-gap.start_ms)/span*pw);
+   ctx.fillStyle='#9ba7ad';ctx.fillRect(x,top,width,ph);
+ }
+ ctx.restore();ctx.strokeStyle='#b9c8cc';ctx.strokeRect(left,top,pw,ph);
+ ctx.fillStyle='#52666c';ctx.fillText('Frequency (kHz)',left,15);
+ for(let j=0;j<=4;j++){
+   const y=top+j*ph/4,hz=spectrum.frequency_max_hz*(1-j/4),ms=j*span/4;
+   ctx.fillText((hz/1000).toFixed(1),8,y+4);
+   ctx.strokeStyle='#64798025';ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(left+pw,y);ctx.stroke();
+   ctx.textAlign=j===4?'right':j===0?'left':'center';ctx.fillText(ms.toFixed(span>1000?0:1),left+j*pw/4,h-20);ctx.textAlign='left';
+ }
+ ctx.fillText('Time (ms)',left+pw-56,h-2);
+ const barX=left+pw+12,barW=12;
+ for(let j=0;j<256;j++){ctx.fillStyle='rgb('+palette[255-j].join(',')+')';ctx.fillRect(barX,top+j*ph/256,barW,ph/256+1);}
+ ctx.fillStyle='#52666c';ctx.fillText('dBFS',barX-2,15);
+ const [low,high]=spectrum.display_dbfs;
+ for(let j=0;j<=3;j++)ctx.fillText(String(Math.round(high-j*(high-low)/3)),barX+barW+3,top+j*ph/3+4);
+ if(spectrum.simulated){ctx.save();ctx.font='bold '+Math.min(22,pw/14)+'px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#193c48c0';ctx.lineWidth=3;ctx.strokeText('SIMULATED TEST DATA',left+pw/2,top+ph/2);ctx.fillStyle='#ffffffe0';ctx.fillText('SIMULATED TEST DATA',left+pw/2,top+ph/2);ctx.restore();}
+}
+function spectrumStatus(){
+ $('spectrumState').textContent=spectrum?.has_gaps?(spectrum.recording?`Live — ${spectrum.gap_count} gaps marked`:`Recorded — ${spectrum.gap_count} gaps marked`):spectrum?.recording?'Live — checks pending':spectrum?.checks_pending?'Finishing checks…':spectrum?.checks_passed?'Recorded spectrogram':spectrum?'Needs review':'Waiting for data';
+ $('spectrumHint').textContent=spectrum?.has_gaps?'Valid sections remain visible. Grey bands mark missing data; FFT windows never cross these gaps. Original samples are unchanged.':spectrum?.recording?'Live preview updates about twice a second. All received cycles remain on screen; recording checks finish after the run.':spectrum?.checks_passed?'The recording stays visible. Select a cycle above to inspect it, or keep the full session. This is the recorded signal, including servo-related content.':spectrum?.message||'Frequency content will appear during recording and remain afterwards.';
+}
+async function poll(){
+ if(polling)return;polling=true;
+ try{
+  state=await api('/api/status');const r=state.run,recording=r?.state==='recording';
+  $('demo').style.display=state.demo?'block':'none';
+  $('connection').textContent=state.connected?(state.info?(state.info.protocol===4?'10-bit ready · compact transfer':`${state.info.stored_bits}-bit firmware ready`):'Connecting…'):'Not connected';
+  $('connect').disabled=state.connected;$('refresh').disabled=state.connected;$('port').disabled=state.connected;
+  $('start').disabled=!state.info||!state.connected||recording||state.processing||busy;
+  $('stop').disabled=!recording;$('folder').disabled=!r;$('showAgreed').disabled=recording||state.processing||!r?.agreed_crops?.length;
+  $('samples').textContent=r?r.received.toLocaleString():'—';
+  $('rate').textContent=state.info?Math.round(state.info.nominal_sample_rate_hz).toLocaleString()+'/s':'—';
+  if(state.info){const i=state.info,continuous=i.cycles===0,seconds=(i.settle_a_ms+i.b_interval_ms+i.cycles*(i.a_interval_ms+i.b_interval_ms))/1000;$('start').textContent=continuous?'Start continuous demo':`Start ${i.cycles}-cycle test`;$('sequenceHint').textContent=`Start moves the servo through the existing ${i.angle_a}° / ${i.angle_b}° positions. One settling cycle is followed by ${continuous?'continuous cycles until you press Stop':`${i.cycles} recorded cycles, taking about ${seconds.toFixed(1)} seconds`}. The interval between movement commands is ${(i.a_interval_ms/1000).toFixed(2)} seconds; the interval after the second is ${(i.b_interval_ms/1000).toFixed(2)} seconds. Click Stop & save, or press Escape while this page is active. Stop holds the last commanded position; it does not cut motor power.`;}
+  if(recording&&r.continuous){$('progress').removeAttribute('value');}
+  else{$('progress').max=r?.continuous?1:(r?.configured_cycles||state.info?.cycles||5);$('progress').value=r?.continuous?(r.state==='complete'?1:0):(r?.cycle||0);}
+  if(r){
+   $('saved').hidden=recording||state.processing;$('runPath').textContent=r.path;
+   if(lastRun!==r.name){lastRun=r.name;selected=0;lastWaveKey='';lastSpectrumKey='';selection=null;spectrum=null;drawSpectrum();}
+   $('status').textContent=recording?(r.cycle?(r.continuous?`Recording cycle ${r.cycle} — continuous; Stop or Esc to finish.`:`Recording cycle ${r.cycle} of ${r.configured_cycles}…`):'Recording the settling movement…'):state.processing?'Saving recordings and generating previews…':r.state==='complete'?'Run saved. The waveform and spectrogram remain below.':(r.agreed_crops?.length?'Run saved. Gaps are marked; valid data remains visible and intact hit windows are saved below.':'Recording needs review. Check the data checks and saved notes.');
+   const q=r.summary;$('quality').textContent=q?(q.transport_ok?'No missing data':q.usable_for_window_review?`${q.host_missing_samples} samples missing`:'Needs review'):'Recording…';
+   $('observed').textContent=q?.observed_sample_rate_hz?Math.round(q.observed_sample_rate_hz).toLocaleString()+'/s'+(q.rate_check_ok?' ✓':' — check'):'—';
+   if(!recording&&!state.processing&&!r.continuous)$('progress').value=r.cycles.length;
+   const sel=$('cycle');sel.replaceChildren(new Option('Full session and warm-up','0'));
+   for(const n of r.cycles)sel.add(new Option('Cycle '+n,String(n)));
+   sel.value=String(selected);if(!sel.value){selected=0;sel.value='0';}
+   const key=r.name+':'+r.received+':'+selected;
+   if(key!==lastWaveKey){wave=await api('/api/waveform?cycle='+selected);lastWaveKey=key;draw();}
+   const skey=key+':'+r.state+':'+q?.usable_for_initial_spectral_review;
+   if(skey!==lastSpectrumKey){
+    const cycle=selected,reply=await api('/api/spectrogram?cycle='+cycle);
+    if(reply.run===r.name&&cycle===selected){spectrum=reply;lastSpectrumKey=skey;draw();drawSpectrum();spectrumStatus();}
+   }
+   $('chartHint').textContent=selected?'Drag over the actual impact and its decay after recording. Orange marks the 0° command; blue marks 90°.':'The full run accumulates here. Select a cycle to zoom in; the initial warm-up is separate from the numbered cycles.';
+   $('preview').disabled=recording||state.processing||busy||!r.plots.length;
+   $('saveCrop').disabled=recording||state.processing||busy||!selected||!r.window_review_allowed;
+  }else if(state.connected&&state.info){$('status').textContent='Firmware ready. Start when the physical setup is prepared.';}
+  if(window.refreshHitProcessing)window.refreshHitProcessing(state,selected);
+  if(state.error)error(state.error);else if($('error').textContent.startsWith('Recorder unavailable:'))error('');
+ }catch(e){error('Recorder unavailable: '+e.message);}finally{polling=false;}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.repeat&&state?.run?.state==='recording'){e.preventDefault();stopNow().catch(x=>error(x.message));}});
+ports();savedRuns();drawSpectrum();poll();setInterval(poll,500);
+</script><script src="/processing_panel.js"></script></body></html>
